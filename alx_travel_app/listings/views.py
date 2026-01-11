@@ -4,6 +4,10 @@ from django.conf import settings
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 from .models import Payment
+from rest_framework import viewsets
+from .models import Booking
+from .serializers import BookingSerializer
+from listings.tasks import send_booking_confirmation_email
 
 @csrf_exempt
 def initiate_payment(request):
@@ -54,3 +58,17 @@ def initiate_payment(request):
     payment.status = "Failed"
     payment.save()
     return JsonResponse({"error": "Payment initiation failed"}, status=400)
+
+
+class BookingViewSet(viewsets.ModelViewSet):
+    queryset = Booking.objects.all()
+    serializer_class = BookingSerializer
+
+    def perform_create(self, serializer):
+        booking = serializer.save()
+
+        # Trigger Celery email task
+        send_booking_confirmation_email.delay(
+            booking.user.email,
+            booking.listing.title
+        )
